@@ -8,11 +8,12 @@ const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined
 const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined
 const db: SupabaseClient | null = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null
 const palette = ['#ffd27a', '#ff7fa8', '#8bd8ff', '#c7a7ff', '#a9f0d0', '#ffffff']
+const paletteNames = ['Gold', 'Rose', 'Sky', 'Violet', 'Mint', 'Starlight']
 
 type ChatMessage = { id: string; name: string; text: string; time: number }
 type Wish = { id: string; name: string; message: string; created_at?: string; local?: boolean }
-type Guest = { name?: string; id?: string }
-type PartyEvent = { kind: 'firework' | 'chat' | 'wish'; x?: number; y?: number; color?: string; message?: ChatMessage; wish?: Wish }
+type Guest = { id?: string; name?: string; score?: number; launches?: number; online_at?: string }
+type PartyEvent = { kind: 'firework' | 'chat' | 'wish'; x?: number; y?: number; color?: string; message?: ChatMessage; wish?: Wish; playerId?: string; playerName?: string; points?: number; score?: number; launches?: number }
 
 function makeId() { return Math.random().toString(36).slice(2, 10) }
 function getName() {
@@ -88,7 +89,10 @@ export default function App() {
   const [nameOpen, setNameOpen] = useState(false)
   const [toast, setToast] = useState('')
   const [color, setColor] = useState(palette[0])
-  const [launches, setLaunches] = useState(0)
+  const [launches, setLaunches] = useState(() => Number(localStorage.getItem('nyt-launches')) || 0)
+  const [score, setScore] = useState(() => Number(localStorage.getItem('nyt-score')) || 0)
+  const launchesRef = useRef(launches)
+  const scoreRef = useRef(score)
   const [soundOn, setSoundOn] = useState(false)
   const autoShowRef = useRef(false)
   const [connection, setConnection] = useState<'connecting'|'live'|'offline'>('offline')
@@ -105,6 +109,13 @@ export default function App() {
   const celebrating = remaining <= 0
   const time = formatCountdown(remaining)
   const onlineCount = Math.max(guests.length, db ? 0 : 1)
+  const targetColorIndex = Math.floor(now / 20000) % palette.length
+  const targetColor = palette[targetColorIndex]
+  const targetColorName = paletteNames[targetColorIndex]
+  const leaderboard = [
+    ...guests.filter(player => player.id !== guestId),
+    { id: guestId, name, score, launches },
+  ].sort((a, b) => (b.score || 0) - (a.score || 0) || (b.launches || 0) - (a.launches || 0)).slice(0, 5)
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 250)
@@ -136,21 +147,33 @@ export default function App() {
     channelRef.current?.send({ type: 'broadcast', event: 'party', payload })
   }, [])
 
-  const launch = useCallback((x = .5, y = .42, chosenColor = color, remote = false) => {
+  const launch = useCallback((x = .5, y = .42, chosenColor = color, remote = false, awardPoints = true) => {
     engineRef.current?.burst(x, y, chosenColor, celebrating ? 100 : 74)
-    if (!remote) {
-      setLaunches(v => v + 1)
-      sendEvent({ kind: 'firework', x, y, color: chosenColor })
+    if (!remote && awardPoints) {
+      const earned = chosenColor === targetColor ? 5 : 1
+      const nextScore = scoreRef.current + earned
+      const nextLaunches = launchesRef.current + 1
+      scoreRef.current = nextScore
+      launchesRef.current = nextLaunches
+      setScore(nextScore)
+      setLaunches(nextLaunches)
+      localStorage.setItem('nyt-score', String(nextScore))
+      localStorage.setItem('nyt-launches', String(nextLaunches))
+      sendEvent({
+        kind: 'firework', x, y, color: chosenColor,
+        playerId: guestId, playerName: name, points: earned,
+        score: nextScore, launches: nextLaunches,
+      })
       playChime()
     }
-  }, [color, celebrating, playChime, sendEvent])
+  }, [color, celebrating, guestId, name, playChime, sendEvent, targetColor])
 
   useEffect(() => {
     if (!celebrating || autoShowRef.current) return
     autoShowRef.current = true
     let n = 0
     const show = window.setInterval(() => {
-      launch(.12 + Math.random() * .76, .16 + Math.random() * .45, palette[Math.floor(Math.random() * palette.length)])
+      launch(.12 + Math.random() * .76, .16 + Math.random() * .45, palette[Math.floor(Math.random() * palette.length)], false, false)
       n++
       if (n >= 16) window.clearInterval(show)
     }, 700)
@@ -164,13 +187,30 @@ export default function App() {
     const channel = db.channel(ROOM, { config: { presence: { key: guestId }, broadcast: { self: false } } })
       .on('presence', { event: 'sync' }, () => {
         const state = channel.presenceState() as Record<string, Guest[]>
-        const unique = Object.values(state).flat()
+        const unique = Object.entries(state).flatMap(([key, presences]) =>
+          presences.map(player => ({ ...player, id: player.id || key }))
+        )
         if (active) setGuests(unique)
       })
       .on('broadcast', { event: 'party' }, ({ payload }) => {
         const event = payload as PartyEvent
         if (event.kind === 'firework' && typeof event.x === 'number' && typeof event.y === 'number') {
           engineRef.current?.burst(event.x, event.y, event.color || palette[0], celebrating ? 100 : 74)
+          if (event.playerId && event.playerId !== guestId) {
+            setGuests(prev => {
+              const current = prev.find(player => player.id === event.playerId)
+              const updated: Guest = {
+                ...current,
+                id: event.playerId,
+                name: event.playerName || current?.name || 'Guest',
+                score: event.score ?? current?.score ?? 0,
+                launches: event.launches ?? current?.launches ?? 0,
+              }
+              return current
+                ? prev.map(player => player.id === event.playerId ? updated : player)
+                : [...prev, updated]
+            })
+          }
         }
         if (event.kind === 'chat' && event.message) {
           setMessages(prev => [...prev.slice(-39), event.message!])
@@ -183,7 +223,7 @@ export default function App() {
         if (!active) return
         if (status === 'SUBSCRIBED') {
           setConnection('live')
-          await channel.track({ name, online_at: new Date().toISOString() })
+          await channel.track({ id: guestId, name, score: scoreRef.current, launches: launchesRef.current, online_at: new Date().toISOString() })
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') setConnection('offline')
       })
     channelRef.current = channel
@@ -191,6 +231,19 @@ export default function App() {
       .then(({ data, error }) => { if (active && !error && data) setWishes(data as Wish[]) })
     return () => { active = false; channelRef.current = null; void db.removeChannel(channel) }
   }, [guestId, name, celebrating])
+
+  useEffect(() => {
+    if (connection !== 'live') return
+    // Presence is for slow-changing state; individual firework scores travel over Broadcast.
+    // Refreshing occasionally lets people who just joined see everyone's latest total.
+    const timer = window.setInterval(() => {
+      channelRef.current?.track({
+        id: guestId, name, score: scoreRef.current,
+        launches: launchesRef.current, online_at: new Date().toISOString(),
+      })
+    }, 10000)
+    return () => window.clearInterval(timer)
+  }, [connection, guestId, name])
 
   useEffect(() => {
     if (db || !wishes.length) return
@@ -231,7 +284,7 @@ export default function App() {
     const clean = nameDraft.trim().slice(0, 24)
     if (!clean) return
     setName(clean); localStorage.setItem('nyt-name', clean); setNameOpen(false)
-    if (channelRef.current) await channelRef.current.track({ name: clean, online_at: new Date().toISOString() })
+    if (channelRef.current) await channelRef.current.track({ id: guestId, name: clean, score: scoreRef.current, launches: launchesRef.current, online_at: new Date().toISOString() })
     setToast(`Welcome, ${clean}!`); window.setTimeout(() => setToast(''), 2500)
   }
 
@@ -293,7 +346,7 @@ export default function App() {
       <section className="party-bar">
         <div className="party-stat"><span className="stat-icon"><Users size={16}/></span><span><strong>{connection === 'live' ? onlineCount : 'Just you'}</strong><small>{connection === 'live' ? 'celebrating together' : 'ready to celebrate'}</small></span></div>
         <div className="party-divider"/>
-        <div className="party-stat"><span className="stat-icon"><Flame size={16}/></span><span><strong>{launches.toLocaleString()}</strong><small>fireworks launched by you</small></span></div>
+        <div className="party-stat"><span className="stat-icon"><Flame size={16}/></span><span><strong>{score.toLocaleString()} pts</strong><small>your challenge score</small></span></div>
         <div className="party-divider"/>
         <div className="party-stat"><span className="stat-icon"><Heart size={16}/></span><span><strong>{wishes.length.toLocaleString()}</strong><small>wishes on the wall</small></span></div>
         <button className="chat-open" onClick={() => setChatOpen(true)}><MessageCircle size={16}/> Open party chat <span className="chat-arrow">↗</span></button>
@@ -310,8 +363,29 @@ export default function App() {
           <p className="card-copy">Choose a color and send a firework into our shared sky. Every little burst makes the night brighter.</p>
           <div className="color-picker" aria-label="Choose a firework color">{palette.map(c => <button key={c} aria-label={`Choose ${c}`} className={`color-dot ${color === c ? 'selected' : ''}`} style={{ '--dot-color': c } as React.CSSProperties} onClick={() => setColor(c)} />)}</div>
           <button className="launch-wide" onClick={() => launch(.22 + Math.random()*.56, .25 + Math.random()*.35)}><Flame size={16}/> Launch your color <span>↗</span></button>
-          <div className="shared-note"><Sparkles size={13}/> {connection === 'live' ? 'Your fireworks appear for everyone in the room.' : 'Fireworks are local in preview mode; connect the shared room to play together.'}</div>
+          <div className="challenge-target">
+            <span className="target-swatch" style={{ background: targetColor, boxShadow: `0 0 14px ${targetColor}88` }} />
+            <span><strong>{targetColorName} is the color of the moment</strong><small>Match it for +5 points · other colors earn +1</small></span>
+            <span className="target-timer">{20 - Math.floor((now / 1000) % 20)}s</span>
+          </div>
+          <div className="shared-note"><Sparkles size={13}/> {connection === 'live' ? 'Your fireworks appear for everyone in the room. Scores update live.' : 'Solo practice is on. Connect to the live room to compete with friends.'}</div>
         </div>
+      </section>
+
+      <section className="feature-card leaderboard-card">
+        <div className="leaderboard-head">
+          <div><div className="card-overline">THE FRIENDLY COMPETITION</div><h2>Top sparks<span>.</span></h2><p className="card-copy">Every burst counts. The room leaderboard updates as your friends play.</p></div>
+          <span className={`leader-live ${connection === 'live' ? 'is-live' : ''}`}><span className="status-dot"/>{connection === 'live' ? 'LIVE ROOM' : 'PRACTICE'}</span>
+        </div>
+        <div className="leaderboard-list">
+          {leaderboard.map((player, index) => <div className={`leader-row ${player.id === guestId ? 'is-you' : ''}`} key={player.id || player.name}>
+            <span className={`leader-rank rank-${index + 1}`}>{index + 1}</span>
+            <span className="leader-avatar">{(player.name || 'G').slice(0,1).toUpperCase()}</span>
+            <span className="leader-player"><strong>{player.name || 'Guest'} {player.id === guestId && <em>YOU</em>}</strong><small>{player.launches || 0} fireworks launched</small></span>
+            <strong className="leader-score">{(player.score || 0).toLocaleString()} <small>PTS</small></strong>
+          </div>)}
+        </div>
+        <div className="leaderboard-foot"><Sparkles size={13}/> The color challenge changes every 20 seconds. Your personal score is saved on this browser.</div>
       </section>
 
       <footer className="footer"><div className="footer-star">✳</div><p>Wherever we are, we're under the same sky.</p><span>MADE FOR THE MOMENTS THAT MATTER · 2027</span></footer>
