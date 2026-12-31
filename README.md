@@ -33,9 +33,7 @@ The app uses one public room called `new-year-together-2027`. Realtime Presence 
 This repository includes a GitHub Actions workflow in `.github/workflows/deploy.yml`.
 
 1. Open the repository's **Settings → Pages** and set **Build and deployment → Source** to **GitHub Actions**.
-2. In **Settings → Secrets and variables → Actions → Variables**, add:
-   - `VITE_SUPABASE_URL` = your Supabase project URL
-   - `VITE_SUPABASE_PUBLISHABLE_KEY` = your Supabase publishable key
+2. The Pages workflow is already configured with this project's browser-safe URL and Supabase publishable key. Supabase publishable keys are designed for public frontend use; never place a secret/service-role key in this workflow.
 3. Push to `main`. The workflow builds and deploys the site.
 
 The site URL will be `https://Lucas-Keyfields.github.io/New-year/` (GitHub Pages may take a few minutes to publish the first deployment).
