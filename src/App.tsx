@@ -77,7 +77,7 @@ class FireworkEngine {
 export default function App() {
   const [now, setNow] = useState(Date.now())
   const [name, setName] = useState(getName)
-  const [nameDraft, setNameDraft] = useState(getName)
+  const [nameDraft, setNameDraft] = useState(name)
   const [guests, setGuests] = useState<Guest[]>([])
   const [wishes, setWishes] = useState<Wish[]>([])
   const [messages, setMessages] = useState<ChatMessage[]>([])
