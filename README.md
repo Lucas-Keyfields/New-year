@@ -35,7 +35,7 @@ This repository includes a GitHub Actions workflow in `.github/workflows/deploy.
 1. Open the repository's **Settings → Pages** and set **Build and deployment → Source** to **GitHub Actions**.
 2. In **Settings → Secrets and variables → Actions → Variables**, add:
    - `VITE_SUPABASE_URL` = your Supabase project URL
-   - `VITE_SUPABASE_ANON_KEY` = your Supabase publishable key
+   - `VITE_SUPABASE_PUBLISHABLE_KEY` = your Supabase publishable key
 3. Push to `main`. The workflow builds and deploys the site.
 
 The site URL will be `https://Lucas-Keyfields.github.io/New-year/` (GitHub Pages may take a few minutes to publish the first deployment).
