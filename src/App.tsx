@@ -5,7 +5,7 @@ import { ArrowUpRight, Check, ChevronDown, Clock3, Copy, Crown, Flame, Heart, Me
 const TARGET = new Date('2027-01-01T00:00:00+06:30').getTime()
 const ROOM = 'new-year-together-2027'
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined
-const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined
 const db: SupabaseClient | null = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null
 const palette = ['#ffd27a', '#ff7fa8', '#8bd8ff', '#c7a7ff', '#a9f0d0', '#ffffff']
 
