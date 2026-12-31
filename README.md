@@ -1,6 +1,6 @@
 # New Year Together 2027 🎆
 
-A shared, browser-based New Year celebration: a live Myanmar-time countdown, a cinematic midnight reveal, interactive fireworks, a realtime party chat, and a wall of wishes.
+A shared, browser-based New Year celebration: a live Myanmar-time countdown, a cinematic midnight reveal, interactive fireworks, a rotating color challenge with a live room leaderboard, realtime party chat, and a wall of wishes.
 
 ## Run locally
 
@@ -24,9 +24,9 @@ The UI becomes a shared realtime room when Supabase credentials are supplied.
 4. Open the Supabase SQL Editor and run [supabase/schema.sql](supabase/schema.sql).
 5. Restart the Vite dev server and open the same deployed URL on two devices to test.
 
-The app uses one public room called `new-year-together-2027`. Realtime Presence shows who is online, Broadcast carries fireworks and chat, and the `wishes` table stores public wishes.
+The app uses one public room called `new-year-together-2027`. Realtime Presence shows who is online and shares slow-changing player score snapshots; Broadcast carries fireworks, score updates, and chat; the `wishes` table stores public wishes. The color challenge rotates every 20 seconds: matching the highlighted color earns 5 points, while any other color earns 1 point. Personal scores are saved in that visitor's browser; the live leaderboard includes players currently present in the room.
 
-**Security note:** the publishable key is intended for browser use. Never put a Supabase service-role key in frontend code. The included SQL grants anonymous visitors permission to read and add wishes; review and tighten the policies before using this for a large public audience.
+**Game integrity note:** this is a casual, anonymous party game, not a prize competition. Scores are client-reported over Realtime Broadcast and are not tamper-proof; browser storage keeps each visitor's personal total on that device. The leaderboard is a live-room scoreboard, not a permanent server-side ranking.\n\n**Security note:** the publishable key is intended for browser use. Never put a Supabase service-role key in frontend code. The included SQL grants anonymous visitors permission to read and add wishes; review and tighten the policies before using this for a large public audience.
 
 ## Deploy to GitHub Pages
 
