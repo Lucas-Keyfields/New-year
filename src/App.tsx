@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js'
-import { ArrowUpRight, Check, ChevronDown, Clock3, Copy, Crown, Flame, Heart, MessageCircle, Music2, Send, Sparkles, Star, Users, Volume2, VolumeX, Wifi, WifiOff, X } from 'lucide-react'
+import { ArrowUpRight, Check, ChevronDown, Clock3, Copy, Crown, Flame, Heart, LockKeyhole, MessageCircle, Send, Sparkles, Star, Users, Volume2, VolumeX, X } from 'lucide-react'
 
 const TARGET = new Date('2027-01-01T00:00:00+06:30').getTime()
-const ROOM = 'new-year-together-2027'
+const ROOM = 'new-year-together-2027-private'
+const COUPLE_EMAIL = 'couple-room@new-year-together.invalid'
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined
 const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined
 const db: SupabaseClient | null = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null
@@ -96,6 +97,12 @@ export default function App() {
   const [soundOn, setSoundOn] = useState(false)
   const autoShowRef = useRef(false)
   const [connection, setConnection] = useState<'connecting'|'live'|'offline'>('offline')
+  const [accessChecking, setAccessChecking] = useState(true)
+  const [accessGranted, setAccessGranted] = useState(false)
+  const [invitePassword, setInvitePassword] = useState('')
+  const [gateBusy, setGateBusy] = useState(false)
+  const [gateError, setGateError] = useState('')
+  const [roomFull, setRoomFull] = useState(false)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const engineRef = useRef<FireworkEngine | null>(null)
   const channelRef = useRef<RealtimeChannel | null>(null)
@@ -108,14 +115,93 @@ export default function App() {
   const remaining = TARGET - now
   const celebrating = remaining <= 0
   const time = formatCountdown(remaining)
-  const onlineCount = Math.max(guests.length, db ? 0 : 1)
+  const onlineCount = Math.min(2, Math.max(guests.length, accessGranted ? 1 : 0))
   const targetColorIndex = Math.floor(now / 20000) % palette.length
   const targetColor = palette[targetColorIndex]
   const targetColorName = paletteNames[targetColorIndex]
   const leaderboard = [
     ...guests.filter(player => player.id !== guestId),
     { id: guestId, name, score, launches },
-  ].sort((a, b) => (b.score || 0) - (a.score || 0) || (b.launches || 0) - (a.launches || 0)).slice(0, 5)
+  ].sort((a, b) => (b.score || 0) - (a.score || 0) || (b.launches || 0) - (a.launches || 0)).slice(0, 2)
+
+
+  useEffect(() => {
+    if (!db) {
+      setAccessChecking(false)
+      setGateError('The private room connection is not configured. Please try again later.')
+      return
+    }
+    let active = true
+    const acceptSession = (session: import('@supabase/supabase-js').Session | null) => {
+      const valid = session?.user.email?.toLowerCase() === COUPLE_EMAIL
+      if (active) {
+        setAccessGranted(Boolean(valid))
+        setAccessChecking(false)
+      }
+      if (valid && session?.access_token) {
+        window.setTimeout(() => { void db.realtime.setAuth(session.access_token) }, 0)
+      }
+    }
+    db.auth.getSession().then(({ data }) => acceptSession(data.session))
+    const { data: authListener } = db.auth.onAuthStateChange((_event, session) => {
+      acceptSession(session)
+    })
+    return () => {
+      active = false
+      authListener.subscription.unsubscribe()
+    }
+  }, [])
+
+  const enterPrivateRoom = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!db || !invitePassword.trim()) return
+    setGateBusy(true)
+    setGateError('')
+    try {
+      const { data, error } = await db.functions.invoke('party-gate', {
+        body: { password: invitePassword },
+      })
+      if (error) {
+        let message = error.message || 'The invitation could not be checked.'
+        try {
+          const response = (error as { context?: Response }).context
+          if (response) {
+            const detail = await response.clone().json()
+            if (typeof detail?.error === 'string') message = detail.error
+          }
+        } catch { /* Keep the safe default message. */ }
+        throw new Error(message)
+      }
+      if (!data?.token_hash) throw new Error(data?.error || 'The invitation could not be checked.')
+      const { data: authData, error: authError } = await db.auth.verifyOtp({
+        token_hash: data.token_hash,
+        type: data.type || 'magiclink',
+      })
+      if (authError) throw authError
+      if (!authData.session || authData.session.user.email?.toLowerCase() !== COUPLE_EMAIL) {
+        throw new Error('The private room sign-in could not be completed.')
+      }
+      await db.realtime.setAuth(authData.session.access_token)
+      setAccessGranted(true)
+      setRoomFull(false)
+      setInvitePassword('')
+    } catch (error) {
+      setGateError(error instanceof Error ? error.message : 'Unable to enter the private room.')
+    } finally {
+      setGateBusy(false)
+    }
+  }
+
+  const leavePrivateRoom = async () => {
+    if (db) {
+      await db.removeAllChannels()
+      await db.auth.signOut()
+    }
+    setAccessGranted(false)
+    setGuests([])
+    setMessages([])
+    setConnection('offline')
+  }
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 250)
@@ -181,16 +267,26 @@ export default function App() {
   }, [celebrating, launch])
 
   useEffect(() => {
-    if (!db) { setConnection('offline'); setWishes(JSON.parse(localStorage.getItem('nyt-wishes') || '[]')); return }
+    if (!db || !accessGranted) { setConnection('offline'); setGuests([]); return }
     setConnection('connecting')
     let active = true
-    const channel = db.channel(ROOM, { config: { presence: { key: guestId }, broadcast: { self: false } } })
+    const channel = db.channel(ROOM, { config: { private: true, presence: { key: guestId }, broadcast: { self: false } } })
       .on('presence', { event: 'sync' }, () => {
         const state = channel.presenceState() as Record<string, Guest[]>
         const unique = Object.entries(state).flatMap(([key, presences]) =>
           presences.map(player => ({ ...player, id: player.id || key }))
         )
+        const participants = Object.entries(state).map(([key, presences]) => ({
+          key,
+          online_at: presences[0]?.online_at || '',
+        })).sort((a, b) => a.online_at.localeCompare(b.online_at))
         if (active) setGuests(unique)
+        if (participants.length > 2 && !participants.slice(0, 2).some(player => player.key === guestId)) {
+          setRoomFull(true)
+          setAccessGranted(false)
+          void db.removeChannel(channel)
+          void db.auth.signOut()
+        }
       })
       .on('broadcast', { event: 'party' }, ({ payload }) => {
         const event = payload as PartyEvent
@@ -230,7 +326,7 @@ export default function App() {
     db.from('wishes').select('id,name,message,created_at').order('created_at', { ascending: false }).limit(30)
       .then(({ data, error }) => { if (active && !error && data) setWishes(data as Wish[]) })
     return () => { active = false; channelRef.current = null; void db.removeChannel(channel) }
-  }, [guestId, name, celebrating])
+  }, [guestId, name, celebrating, accessGranted])
 
   useEffect(() => {
     if (connection !== 'live') return
@@ -303,16 +399,42 @@ export default function App() {
   const countdownItems = [{ label:'days', value:String(time.days).padStart(2,'0') }, { label:'hours', value:String(time.hours).padStart(2,'0') }, { label:'minutes', value:String(time.minutes).padStart(2,'0') }, { label:'seconds', value:String(time.seconds).padStart(2,'0') }]
 
   return (
-    <main className={`app-shell ${celebrating ? 'is-celebrating' : ''}`}>
+    <>
+
+      {!accessGranted && (
+        <main className="gate-shell">
+          <div className="gate-stars" aria-hidden="true">✦　·　✧　·　✦</div>
+          <section className="gate-card">
+            <div className="gate-icon"><LockKeyhole size={23}/></div>
+            <div className="card-overline">A LITTLE PLACE FOR TWO</div>
+            <h1>{accessChecking ? 'Opening our little universe' : 'Just us, under the same sky.'}</h1>
+            <p>{accessChecking ? 'Checking your private invitation…' : 'This celebration is private. Enter the password I gave you to join me.'}</p>
+            {!accessChecking && (
+              <form className="gate-form" onSubmit={enterPrivateRoom}>
+                <label htmlFor="invite-password">INVITATION PASSWORD</label>
+                <input id="invite-password" type="password" value={invitePassword} onChange={e => setInvitePassword(e.target.value)} placeholder="Enter our secret password" autoComplete="current-password" required maxLength={128}/>
+                <button className="primary-button gate-submit" disabled={gateBusy || !invitePassword.trim()} type="submit">
+                  {gateBusy ? <><Sparkles size={16}/> Unlocking our room…</> : <><LockKeyhole size={16}/> Enter our celebration</>}
+                </button>
+              </form>
+            )}
+            {gateError && !accessChecking && <div className="gate-error">{gateError}</div>}
+            {roomFull && <div className="gate-error">Both places in our room are already occupied. Please try again when one of us leaves.</div>}
+            <div className="gate-footer"><span>✧</span> ONE SKY · TWO HEARTS · OUR OWN LITTLE WORLD <span>✧</span></div>
+          </section>
+        </main>
+      )}
+    {accessGranted && <main className={`app-shell ${celebrating ? 'is-celebrating' : ''}`}>
       <canvas ref={canvasRef} className="fireworks-canvas" onClick={handleSkyClick} aria-label="Interactive fireworks sky. Click anywhere to launch a firework." />
       <div className="sky-grain" aria-hidden="true" />
       <div className="orb orb-one" /><div className="orb orb-two" /><div className="orb orb-three" />
       <header className="topbar">
-        <a className="brand" href="#top" aria-label="New Year Together home"><span className="brand-mark"><Sparkles size={17}/></span><span>ONE SKY<span className="brand-light"> · MANY WISHES</span></span></a>
+        <a className="brand" href="#top" aria-label="New Year Together home"><span className="brand-mark"><Sparkles size={17}/></span><span>ONE SKY<span className="brand-light"> · JUST US TWO</span></span></a>
         <div className="top-actions">
-          <span className={`connection-pill ${connection}`}><span className="status-dot"/>{connection === 'live' ? 'Room live' : connection === 'connecting' ? 'Connecting' : 'Preview mode'}</span>
+          <span className={`connection-pill ${connection}`}><span className="status-dot"/>{connection === 'live' ? 'Private room live' : connection === 'connecting' ? 'Connecting' : 'Private room'}</span>
           <button className="icon-button" onClick={() => { setSoundOn(v => !v); setToast(soundOn ? 'Sound effects off' : 'Sound effects on'); window.setTimeout(() => setToast(''), 1800) }} aria-label={soundOn ? 'Turn sound off' : 'Turn sound on'}>{soundOn ? <Volume2 size={17}/> : <VolumeX size={17}/>}</button>
-          <button className="invite-button" onClick={copyInvite}><ArrowUpRight size={15}/> Invite people</button>
+          <button className="invite-button" onClick={copyInvite}><ArrowUpRight size={15}/> Invite her</button>
+          <button className="icon-button lock-room-button" onClick={leavePrivateRoom} aria-label="Lock room and leave"><LockKeyhole size={16}/></button>
         </div>
       </header>
 
@@ -344,7 +466,7 @@ export default function App() {
       </section>
 
       <section className="party-bar">
-        <div className="party-stat"><span className="stat-icon"><Users size={16}/></span><span><strong>{connection === 'live' ? onlineCount : 'Just you'}</strong><small>{connection === 'live' ? 'celebrating together' : 'ready to celebrate'}</small></span></div>
+        <div className="party-stat"><span className="stat-icon"><Users size={16}/></span><span><strong>{connection === 'live' ? onlineCount : 'Just you'}</strong><small>{connection === 'live' ? 'of 2 in our room' : 'private room for two'}</small></span></div>
         <div className="party-divider"/>
         <div className="party-stat"><span className="stat-icon"><Flame size={16}/></span><span><strong>{score.toLocaleString()} pts</strong><small>your challenge score</small></span></div>
         <div className="party-divider"/>
@@ -360,7 +482,7 @@ export default function App() {
         </div>
         <div className="feature-card firework-card">
           <div className="card-overline">PAINT THE NIGHT</div><h2>Your sky, your colors<span>.</span></h2>
-          <p className="card-copy">Choose a color and send a firework into our shared sky. Every little burst makes the night brighter.</p>
+          <p className="card-copy">Choose a color and send a firework into your shared sky. Every little burst makes your night brighter.</p>
           <div className="color-picker" aria-label="Choose a firework color">{palette.map(c => <button key={c} aria-label={`Choose ${c}`} className={`color-dot ${color === c ? 'selected' : ''}`} style={{ '--dot-color': c } as React.CSSProperties} onClick={() => setColor(c)} />)}</div>
           <button className="launch-wide" onClick={() => launch(.22 + Math.random()*.56, .25 + Math.random()*.35)}><Flame size={16}/> Launch your color <span>↗</span></button>
           <div className="challenge-target">
@@ -374,8 +496,8 @@ export default function App() {
 
       <section className="feature-card leaderboard-card">
         <div className="leaderboard-head">
-          <div><div className="card-overline">THE FRIENDLY COMPETITION</div><h2>Top sparks<span>.</span></h2><p className="card-copy">Every burst counts. The room leaderboard updates as your friends play.</p></div>
-          <span className={`leader-live ${connection === 'live' ? 'is-live' : ''}`}><span className="status-dot"/>{connection === 'live' ? 'LIVE ROOM' : 'PRACTICE'}</span>
+          <div><div className="card-overline">THE FRIENDLY COMPETITION</div><h2>Top sparks<span>.</span></h2><p className="card-copy">Every burst counts. See which of you owns the night.</p></div>
+          <span className={`leader-live ${connection === 'live' ? 'is-live' : ''}`}><span className="status-dot"/>{connection === 'live' ? 'JUST YOU TWO' : 'PRIVATE ROOM'}</span>
         </div>
         <div className="leaderboard-list">
           {leaderboard.map((player, index) => <div className={`leader-row ${player.id === guestId ? 'is-you' : ''}`} key={player.id || player.name}>
@@ -398,6 +520,7 @@ export default function App() {
 
       <button className="name-chip" onClick={() => { setNameDraft(name); setNameOpen(true) }}><span className="avatar-dot">{name.charAt(0).toUpperCase()}</span>{name}<ChevronDown size={13}/></button>
       {toast && <div className="toast"><Check size={15}/>{toast}</div>}
-    </main>
+    </main>}
+    </>
   )
 }
