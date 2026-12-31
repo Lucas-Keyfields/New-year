@@ -209,11 +209,11 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    if (!canvasRef.current) return
+    if (!accessGranted || !canvasRef.current) return
     const engine = new FireworkEngine(canvasRef.current)
     engineRef.current = engine
     return () => { engine.destroy(); engineRef.current = null }
-  }, [])
+  }, [accessGranted])
 
   const playChime = useCallback(() => {
     if (!soundOn) return
@@ -255,7 +255,7 @@ export default function App() {
   }, [color, celebrating, guestId, name, playChime, sendEvent, targetColor])
 
   useEffect(() => {
-    if (!celebrating || autoShowRef.current) return
+    if (!accessGranted || !celebrating || autoShowRef.current) return
     autoShowRef.current = true
     let n = 0
     const show = window.setInterval(() => {
@@ -264,7 +264,7 @@ export default function App() {
       if (n >= 16) window.clearInterval(show)
     }, 700)
     return () => window.clearInterval(show)
-  }, [celebrating, launch])
+  }, [accessGranted, celebrating, launch])
 
   useEffect(() => {
     if (!db || !accessGranted) { setConnection('offline'); setGuests([]); return }
