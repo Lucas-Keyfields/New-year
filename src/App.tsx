@@ -12,7 +12,7 @@ const palette = ['#ffd27a', '#ff7fa8', '#8bd8ff', '#c7a7ff', '#a9f0d0', '#ffffff
 type ChatMessage = { id: string; name: string; text: string; time: number }
 type Wish = { id: string; name: string; message: string; created_at?: string; local?: boolean }
 type Guest = { name?: string; id?: string }
-type PartyEvent = { kind: 'firework' | 'chat'; x?: number; y?: number; color?: string; message?: ChatMessage }
+type PartyEvent = { kind: 'firework' | 'chat' | 'wish'; x?: number; y?: number; color?: string; message?: ChatMessage; wish?: Wish }
 
 function makeId() { return Math.random().toString(36).slice(2, 10) }
 function getName() {
@@ -90,7 +90,7 @@ export default function App() {
   const [color, setColor] = useState(palette[0])
   const [launches, setLaunches] = useState(0)
   const [soundOn, setSoundOn] = useState(false)
-  const [autoShow, setAutoShow] = useState(false)
+  const autoShowRef = useRef(false)
   const [connection, setConnection] = useState<'connecting'|'live'|'offline'>('offline')
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const engineRef = useRef<FireworkEngine | null>(null)
@@ -146,8 +146,8 @@ export default function App() {
   }, [color, celebrating, playChime, sendEvent])
 
   useEffect(() => {
-    if (!celebrating || autoShow) return
-    setAutoShow(true)
+    if (!celebrating || autoShowRef.current) return
+    autoShowRef.current = true
     let n = 0
     const show = window.setInterval(() => {
       launch(.12 + Math.random() * .76, .16 + Math.random() * .45, palette[Math.floor(Math.random() * palette.length)])
@@ -155,7 +155,7 @@ export default function App() {
       if (n >= 16) window.clearInterval(show)
     }, 700)
     return () => window.clearInterval(show)
-  }, [celebrating, autoShow, launch])
+  }, [celebrating, launch])
 
   useEffect(() => {
     if (!db) { setConnection('offline'); setWishes(JSON.parse(localStorage.getItem('nyt-wishes') || '[]')); return }
@@ -174,6 +174,9 @@ export default function App() {
         }
         if (event.kind === 'chat' && event.message) {
           setMessages(prev => [...prev.slice(-39), event.message!])
+        }
+        if (event.kind === 'wish' && event.wish) {
+          setWishes(prev => [event.wish!, ...prev.filter(w => w.id !== event.wish!.id)].slice(0, 30))
         }
       })
       .subscribe(async status => {
@@ -201,9 +204,14 @@ export default function App() {
     const wish: Wish = { id: makeId(), name, message, created_at: new Date().toISOString(), local: !db }
     setWishes(prev => [wish, ...prev].slice(0, 30)); setWishDraft('')
     if (db) {
-      const { error } = await db.from('wishes').insert({ name, message })
+      const { data, error } = await db.from('wishes').insert({ name, message }).select('id,name,message,created_at').single()
       if (error) setToast('Wish saved in this session, but the shared wall could not be updated.')
-      else setToast('Your wish has joined the wall ✨')
+      else {
+        const sharedWish = data as Wish
+        setWishes(prev => [sharedWish, ...prev.filter(w => w.id !== wish.id)].slice(0, 30))
+        sendEvent({ kind: 'wish', wish: sharedWish })
+        setToast('Your wish has joined the wall ✨')
+      }
     } else setToast('Wish saved on this device. Connect Supabase to share it with everyone.')
     window.setTimeout(() => setToast(''), 4200)
   }
