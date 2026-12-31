@@ -28,8 +28,8 @@ jobs:
       - name: Build
         run: npm run build
         env:
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SUPABASE_URL: https://kfjgkldgnnryubapuzxt.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_BN8O8MxCpz4jGs8SQov4Jg_eu9aUDvO
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact
