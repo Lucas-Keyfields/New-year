@@ -1,6 +1,51 @@
 # New Year Together 2027 🎆
 
-A shared, browser-based New Year celebration: a live Myanmar-time countdown, a cinematic midnight reveal, interactive fireworks, a rotating color challenge with a live room leaderboard, realtime party chat, and a wall of wishes.
+A private, password-protected New Year celebration for two people: a live Myanmar-time countdown, cinematic midnight reveal, shared fireworks, a rotating color challenge, party chat, and a private wish wall.
+
+## The private room
+
+The app is designed for **two invited people**. Both open the same website and enter the same invitation password. The password is checked by the Supabase Edge Function; it is never stored in the browser bundle or GitHub repository.
+
+After a successful check, Supabase Auth creates a session for the private couple account. The room uses a private Realtime channel and database Row Level Security. The app admits two active room participants and turns away additional participants.
+
+### Configure the invitation password
+
+1. Open the [NewYearTogether Supabase project](https://supabase.com/dashboard/project/kfjgkldgnnryubapuzxt).
+2. Open **Edge Functions → Secrets** (or [Function Secrets](https://supabase.com/dashboard/project/kfjgkldgnnryubapuzxt/functions/secrets)).
+3. Add a secret:
+   - **Name:** `PARTY_INVITE_PASSWORD`
+   - **Value:** choose a strong passphrase that you share only with your girlfriend.
+4. Save the secret. Do not put this password in GitHub, source code, a public message, or the browser's environment variables.
+
+The `party-gate` Edge Function is already deployed. It validates the passphrase server-side and issues a one-time Supabase Auth login token. It creates the shared couple account automatically the first time the correct password is used; no email is sent.
+
+### Database and Realtime security
+
+The current database migration is already applied to the connected project. For a fresh project, run [supabase/schema.sql](supabase/schema.sql) in the Supabase SQL Editor.
+
+The wish wall is accessible only to the authenticated couple account. Realtime Broadcast and Presence are limited to the private topic `new-year-together-2027-private`.
+
+For stricter project-wide privacy, open **Realtime → Settings** in Supabase and turn **Allow public access to channels** off. The app already connects using a private channel and the required authorization policies.
+
+### Invite your girlfriend
+
+1. Share the website link: [New Year Together 2027](https://lucas-keyfields.github.io/New-year/).
+2. Send her the invitation passphrase privately.
+3. You both enter the same passphrase and choose your own nicknames.
+4. Use the **Invite her** button in the site to copy the website link again.
+
+The room is intended for two simultaneous people. Do not share the password publicly; anyone who receives it can attempt to enter.
+
+## Features
+
+- Countdown to January 1, 2027 at 00:00 in Asia/Yangon (UTC+06:30).
+- Automatic midnight fireworks and a New Year reveal.
+- Shared interactive fireworks and party chat.
+- A color challenge that changes every 20 seconds: matching the target earns 5 points; other colors earn 1 point.
+- A live two-person leaderboard.
+- A private wish wall stored in PostgreSQL.
+
+**Game integrity note:** scores are casual, client-reported points, not tamper-proof competition results. Personal totals are stored in each visitor's browser; the live leaderboard represents current room participants.
 
 ## Run locally
 
@@ -12,35 +57,17 @@ cp .env.example .env
 npm run dev
 ```
 
-Open the local URL printed by Vite. The app works without Supabase in **solo preview mode**.
+The `.env` file needs the Supabase URL and publishable key from the project's Connect dialog. The password gate calls the deployed `party-gate` Edge Function. Local Supabase secrets belong in `supabase/functions/.env`, which is ignored by Git.
 
-## Turn on the shared room
+## Deploy
 
-The UI becomes a shared realtime room when Supabase credentials are supplied.
+GitHub Actions builds and deploys the site to GitHub Pages when changes are pushed to `main`.
 
-1. Create a Supabase project.
-2. Open your project's **Connect** dialog or **Settings → API Keys**, then copy the Project URL and public publishable key.
-3. Put them in a local `.env` file using the names in `.env.example`.
-4. Open the Supabase SQL Editor and run [supabase/schema.sql](supabase/schema.sql).
-5. Restart the Vite dev server and open the same deployed URL on two devices to test.
+- [Website](https://lucas-keyfields.github.io/New-year/)
+- [Repository](https://github.com/Lucas-Keyfields/New-year)
+- [Supabase project](https://supabase.com/dashboard/project/kfjgkldgnnryubapuzxt)
 
-The app uses one public room called `new-year-together-2027`. Realtime Presence shows who is online and shares slow-changing player score snapshots; Broadcast carries fireworks, score updates, and chat; the `wishes` table stores public wishes. The color challenge rotates every 20 seconds: matching the highlighted color earns 5 points, while any other color earns 1 point. Personal scores are saved in that visitor's browser; the live leaderboard includes players currently present in the room.
-
-**Game integrity note:** this is a casual, anonymous party game, not a prize competition. Scores are client-reported over Realtime Broadcast and are not tamper-proof; browser storage keeps each visitor's personal total on that device. The leaderboard is a live-room scoreboard, not a permanent server-side ranking.\n\n**Security note:** the publishable key is intended for browser use. Never put a Supabase service-role key in frontend code. The included SQL grants anonymous visitors permission to read and add wishes; review and tighten the policies before using this for a large public audience.
-
-## Deploy to GitHub Pages
-
-This repository includes a GitHub Actions workflow in `.github/workflows/deploy.yml`.
-
-1. Open the repository's **Settings → Pages** and set **Build and deployment → Source** to **GitHub Actions**.
-2. The Pages workflow is already configured with this project's browser-safe URL and Supabase publishable key. Supabase publishable keys are designed for public frontend use; never place a secret/service-role key in this workflow.
-3. Push to `main`. The workflow builds and deploys the site.
-
-The site URL will be `https://Lucas-Keyfields.github.io/New-year/` (GitHub Pages may take a few minutes to publish the first deployment).
-
-## Celebration timing
-
-The countdown targets **January 1, 2027 at 00:00 in Asia/Yangon (UTC+06:30)**. The target is stored as an absolute timestamp, so visitors in other time zones see the same instant. When the target passes, the experience switches to celebration mode automatically.
+The Pages workflow uses the project's browser-safe publishable key. Never put a Supabase secret/service-role key in frontend code.
 
 ## Scripts
 
