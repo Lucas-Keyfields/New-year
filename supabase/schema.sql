@@ -24,14 +24,14 @@ create policy "Couple can read private wishes"
   on public.wishes
   for select
   to authenticated
-  using ((select auth.jwt() ->> 'email') = 'couple-room@new-year-together.invalid');
+  using (((select auth.jwt()) ->> 'email') = 'couple-room@new-year-together.invalid');
 
 create policy "Couple can add private wishes"
   on public.wishes
   for insert
   to authenticated
   with check (
-    (select auth.jwt() ->> 'email') = 'couple-room@new-year-together.invalid'
+    ((select auth.jwt()) ->> 'email') = 'couple-room@new-year-together.invalid'
     and char_length(name) between 1 and 24
     and char_length(message) between 1 and 240
   );
@@ -46,7 +46,7 @@ create policy "Couple room can receive realtime messages"
   to authenticated
   using (
     realtime.topic() = 'new-year-together-2027-private'
-    and (select auth.jwt() ->> 'email') = 'couple-room@new-year-together.invalid'
+    and ((select auth.jwt()) ->> 'email') = 'couple-room@new-year-together.invalid'
   );
 
 create policy "Couple room can send realtime messages"
@@ -55,5 +55,5 @@ create policy "Couple room can send realtime messages"
   to authenticated
   with check (
     realtime.topic() = 'new-year-together-2027-private'
-    and (select auth.jwt() ->> 'email') = 'couple-room@new-year-together.invalid'
+    and ((select auth.jwt()) ->> 'email') = 'couple-room@new-year-together.invalid'
   );
